@@ -8,6 +8,7 @@ import logging
 import sqlite3
 import os
 import aiohttp
+import calendar
 from datetime import datetime, date, timedelta
 from dotenv import load_dotenv
 
@@ -76,6 +77,67 @@ BTN_STATS    = f"{S_STATS} Статистика"
 BTN_ADD      = f"{S_ADD} Добавить привычку"
 BTN_CATS     = f"{S_CAT} Категории"
 BTN_SETTINGS = f"{S_SETTINGS} Настройки"
+
+# Новое меню (по скриншотам)
+BTN_PROFILE     = "👤 Мой профиль"
+BTN_AUTOMATION  = "📝 Автоматизация"
+BTN_REMINDERS   = "🔔 Напоминания"
+BTN_REPORTS     = "🛠 Редактор отчета"
+BTN_SUBS        = "⭐ Подписка"
+BTN_TZ          = "🕒 Часовой пояс"
+BTN_LANG        = "🌐 Сменить язык"
+
+BTN_TASKS_MENU  = "🗒 Задачи"
+BTN_TASKS_CAL   = "📅 Календарь задач"
+BTN_TASKS_MY    = "✏️ Мои задачи"
+
+LANG_OPTIONS = [
+    ("ru", "🇷🇺 Русский"),
+    ("en", "🇺🇸 English"),
+    ("kk", "🇰🇿 Қазақша"),
+    ("uk", "🇺🇦 Українська"),
+    ("de", "🇩🇪 Deutsch"),
+    ("es", "🇪🇸 Español"),
+]
+
+TZ_OPTIONS = [
+    ("UTC+3", "🇷🇺 Москва (UTC+3)"),
+    ("UTC+3", "🇷🇺 СПб (UTC+3)"),
+    ("UTC+5", "🇷🇺 Екатеринбург (UTC+5)"),
+    ("UTC+7", "🇷🇺 Новосибирск (UTC+7)"),
+    ("UTC+8", "🇷🇺 Иркутск (UTC+8)"),
+    ("UTC+10", "🇷🇺 Владивосток (UTC+10)"),
+    ("UTC+3", "🇷🇺 Казань (UTC+3)"),
+    ("UTC+6", "🇰🇿 Алматы (UTC+6)"),
+    ("UTC+5", "🇺🇿 Ташкент (UTC+5)"),
+    ("UTC+6", "🇰🇬 Бишкек (UTC+6)"),
+    ("UTC+4", "🇦🇲 Ереван (UTC+4)"),
+    ("UTC+4", "🇬🇪 Тбилиси (UTC+4)"),
+    ("UTC+4", "🇦🇿 Баку (UTC+4)"),
+    ("UTC+3", "🇧🇾 Минск (UTC+3)"),
+    ("UTC+0", "🇬🇧 Лондон (UTC+0)"),
+    ("UTC+0", "🇮🇪 Дублин (UTC+0)"),
+    ("UTC+1", "🇩🇪 Берлин (UTC+1)"),
+    ("UTC+1", "🇫🇷 Париж (UTC+1)"),
+    ("UTC+1", "🇮🇹 Рим (UTC+1)"),
+    ("UTC+1", "🇪🇸 Мадрид (UTC+1)"),
+    ("UTC+1", "🇳🇱 Амстердам (UTC+1)"),
+    ("UTC+1", "🇧🇪 Брюссель (UTC+1)"),
+    ("UTC+1", "🇦🇹 Вена (UTC+1)"),
+    ("UTC+1", "🇨🇭 Цюрих (UTC+1)"),
+    ("UTC+1", "🇵🇱 Варшава (UTC+1)"),
+    ("UTC+1", "🇨🇿 Прага (UTC+1)"),
+    ("UTC+1", "🇸🇪 Стокгольм (UTC+1)"),
+    ("UTC+1", "🇳🇴 Осло (UTC+1)"),
+    ("UTC+1", "🇩🇰 Копенгаген (UTC+1)"),
+    ("UTC+2", "🇫🇮 Хельсинки (UTC+2)"),
+    ("UTC+2", "🇬🇷 Афины (UTC+2)"),
+    ("UTC+2", "🇷🇴 Бухарест (UTC+2)"),
+    ("UTC-5", "🇺🇸 Нью-Йорк (UTC-5)"),
+    ("UTC-5", "🇺🇸 Вашингтон (UTC-5)"),
+    ("UTC-6", "🇺🇸 Чикаго (UTC-6)"),
+    ("UTC-6", "🇺🇸 Даллас (UTC-6)"),
+]
 
 # ─────────────────────────────────────────────
 #  LOGGING
@@ -168,8 +230,19 @@ def init_db():
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         );
     """)
+    _ensure_user_columns(conn)
     conn.commit()
     conn.close()
+
+
+def _ensure_user_columns(conn: sqlite3.Connection):
+    cols = [r[1] for r in conn.execute("PRAGMA table_info(users)").fetchall()]
+    if "language" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN language TEXT DEFAULT 'ru'")
+    if "timezone" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN timezone TEXT DEFAULT 'UTC+3'")
+    if "last_reminder_date" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN last_reminder_date TEXT")
 
 
 # ── DB helpers: users ─────────────────────────
@@ -589,17 +662,58 @@ class AdminStates(StatesGroup):
 # ─────────────────────────────────────────────
 def kb_main():
     return ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text=BTN_TODAY),    KeyboardButton(text=BTN_STATS)],
-        [KeyboardButton(text=BTN_ADD),                                    ],
-        [KeyboardButton(text=BTN_CATS),     KeyboardButton(text=BTN_SETTINGS)],
+        [KeyboardButton(text=BTN_PROFILE)],
+        [KeyboardButton(text=BTN_AUTOMATION), KeyboardButton(text=BTN_REMINDERS)],
+        [KeyboardButton(text=BTN_REPORTS),    KeyboardButton(text=BTN_SUBS)],
+        [KeyboardButton(text=BTN_TZ),         KeyboardButton(text=BTN_LANG)],
     ], resize_keyboard=True)
 
 
 def kb_main_expired():
     """Урезанное меню для истёкших пользователей."""
     return ReplyKeyboardMarkup(keyboard=[
-        [KeyboardButton(text=BTN_SETTINGS)],
+        [KeyboardButton(text=BTN_PROFILE)],
+        [KeyboardButton(text=BTN_SUBS)],
     ], resize_keyboard=True)
+
+
+def kb_tasks_menu():
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=BTN_TASKS_CAL, callback_data="tasks_calendar")],
+        [InlineKeyboardButton(text=BTN_TASKS_MY,  callback_data="tasks_my")],
+        [InlineKeyboardButton(text=f"{S_BACK} Назад", callback_data="back_profile")],
+    ])
+
+
+def kb_reminders(tg_id: int):
+    u = db_get_user(tg_id)
+    remind_label = f"{S_CHECK} Напоминания включены" if u and u['reminders_enabled'] else f"{S_CROSS} Напоминания выключены"
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=remind_label, callback_data="toggle_reminders")],
+        [InlineKeyboardButton(text=f"{S_BACK} Назад", callback_data="back_profile")],
+    ])
+
+
+def kb_language():
+    rows = []
+    for i in range(0, len(LANG_OPTIONS), 2):
+        row = []
+        for code, label in LANG_OPTIONS[i:i + 2]:
+            row.append(InlineKeyboardButton(text=label, callback_data=f"lang:{code}"))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text=f"{S_BACK} Назад", callback_data="back_profile")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def kb_timezone():
+    rows = []
+    for i in range(0, len(TZ_OPTIONS), 2):
+        row = []
+        for tz_code, label in TZ_OPTIONS[i:i + 2]:
+            row.append(InlineKeyboardButton(text=label, callback_data=f"tz:{tz_code}"))
+        rows.append(row)
+    rows.append([InlineKeyboardButton(text=f"{S_BACK} Назад", callback_data="back_profile")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def kb_today(habits_with_status: list):
@@ -808,6 +922,125 @@ def build_stats_text(habits: list) -> str:
     return "\n".join(lines)
 
 
+async def show_today_for_user(message: Message, u, use_edit: bool = False):
+    habits, done, total = db_today_summary(u['id'])
+    text = build_today_text(habits, done, total)
+    if use_edit:
+        await safe_edit(message, text, reply_markup=kb_today(habits))
+    else:
+        await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb_today(habits))
+
+
+def _lang_label(code: str) -> str:
+    for c, label in LANG_OPTIONS:
+        if c == code:
+            return label
+    return "🇷🇺 Русский"
+
+
+def _month_name_ru(month: int) -> str:
+    months = [
+        "Январь", "Февраль", "Март", "Апрель", "Май", "Июнь",
+        "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"
+    ]
+    return months[month - 1]
+
+
+def _month_range(year: int, month: int):
+    start = date(year, month, 1)
+    if month == 12:
+        end = date(year + 1, 1, 1)
+    else:
+        end = date(year, month + 1, 1)
+    return start, end
+
+
+def _tz_offset_minutes(tz: str) -> int:
+    if not tz or not tz.startswith("UTC"):
+        return 0
+    sign = 1
+    val = tz.replace("UTC", "")
+    if val.startswith("-"):
+        sign = -1
+        val = val[1:]
+    elif val.startswith("+"):
+        val = val[1:]
+    try:
+        hours = int(val)
+        return sign * hours * 60
+    except Exception:
+        return 0
+
+
+def _month_marks(user_db_id: int, year: int, month: int) -> dict[int, str]:
+    start, end = _month_range(year, month)
+    with get_db() as c:
+        rows = c.execute(
+            "SELECT date, SUM(completed) AS done, COUNT(*) AS total "
+            "FROM daily_progress WHERE user_id=? AND date>=? AND date<? GROUP BY date",
+            (user_db_id, start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d"))
+        ).fetchall()
+    marks = {}
+    for r in rows:
+        day = int(r["date"][8:10])
+        if r["done"] and r["done"] > 0:
+            marks[day] = "✓" if r["total"] and r["done"] == r["total"] else "•"
+    return marks
+
+
+def kb_calendar(year: int, month: int, prefix: str, marks: dict[int, str], back_cb: str):
+    prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
+    next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
+
+    rows = [[
+        InlineKeyboardButton(text="◀", callback_data=f"{prefix}:{prev_year}-{prev_month:02d}"),
+        InlineKeyboardButton(text=f"{_month_name_ru(month)} {year}", callback_data="noop"),
+        InlineKeyboardButton(text="▶", callback_data=f"{prefix}:{next_year}-{next_month:02d}"),
+    ]]
+
+    rows.append([InlineKeyboardButton(text=wd, callback_data="noop") for wd in ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"]])
+
+    cal = calendar.monthcalendar(year, month)
+    for week in cal:
+        row = []
+        for day in week:
+            if day == 0:
+                row.append(InlineKeyboardButton(text="·", callback_data="noop"))
+            else:
+                mark = marks.get(day, "")
+                label = f"{day}{mark}"
+                row.append(InlineKeyboardButton(
+                    text=label,
+                    callback_data=f"{prefix}_day:{year}-{month:02d}-{day:02d}"
+                ))
+        rows.append(row)
+
+    rows.append([InlineKeyboardButton(text=f"{S_BACK} Назад", callback_data=back_cb)])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def kb_day_back(prefix: str, year: int, month: int):
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"{S_BACK} Назад", callback_data=f"{prefix}:{year}-{month:02d}")]
+    ])
+
+
+def build_profile_text(u, tg_user) -> str:
+    sub_label = db_subscription_label(tg_user.id)
+    lang = _lang_label(u["language"] if u and "language" in u.keys() else "ru")
+    tz = u["timezone"] if u and "timezone" in u.keys() else "UTC+3"
+    username = f"@{tg_user.username}" if tg_user.username else "—"
+    return (
+        f"👤 <b>Мой профиль</b>\n{S_LINE * 22}\n\n"
+        f"{S_BULLET} Имя: <b>{tg_user.full_name}</b>\n"
+        f"{S_BULLET} Tg: <b>{username}</b>\n"
+        f"{S_BULLET} ID: <code>{tg_user.id}</code>\n"
+        f"{S_BULLET} Статус: {sub_label}\n"
+        f"{S_BULLET} Язык: {lang}\n"
+        f"{S_BULLET} Часовой пояс: <b>{tz}</b>"
+    )
+
+
 async def safe_edit(message: Message, text: str, reply_markup=None):
     try:
         await message.edit_text(text, parse_mode=ParseMode.HTML, reply_markup=reply_markup)
@@ -816,6 +1049,27 @@ async def safe_edit(message: Message, text: str, reply_markup=None):
             await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=reply_markup)
         except Exception as e:
             log.error(f"safe_edit failed: {e}")
+
+
+async def send_profile_message(message: Message, tg_user):
+    u = db_get_or_create_user(tg_user.id, tg_user.username or "", tg_user.full_name or "")
+    text = build_profile_text(u, tg_user)
+    status = db_check_subscription(tg_user.id)
+    kb = kb_main() if not subscription_required(status) else kb_main_expired()
+    try:
+        photos = await message.bot.get_user_profile_photos(tg_user.id, limit=1)
+        if photos and photos.total_count > 0 and photos.photos:
+            file_id = photos.photos[0][-1].file_id
+            await message.answer_photo(
+                file_id,
+                caption=text,
+                parse_mode=ParseMode.HTML,
+                reply_markup=kb
+            )
+            return
+    except Exception:
+        pass
+    await message.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
 
 
 # ─────────────────────────────────────────────
@@ -833,18 +1087,7 @@ async def cmd_start(msg: Message):
         msg.from_user.full_name or ""
     )
     status = db_check_subscription(msg.from_user.id)
-
-    sub_label = db_subscription_label(msg.from_user.id)
-    text = (
-        f"{S_STAR} <b>Streaky</b>\n"
-        f"{S_LINE * 22}\n"
-        f"Бот для отслеживания привычек и streak-цепочек.\n\n"
-        f"{S_BULLET} Привет, <b>{msg.from_user.first_name}</b>!\n"
-        f"{S_BULLET} Статус: {sub_label}\n\n"
-        f"{S_TODAY} Используй меню ниже, чтобы начать."
-    )
-    kb = kb_main() if not subscription_required(status) else kb_main_expired()
-    await msg.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb)
+    await send_profile_message(msg, msg.from_user)
     if subscription_required(status):
         await msg.answer(
             f"{S_LOCK} <b>Пробный период истёк</b>\n\n"
@@ -852,6 +1095,273 @@ async def cmd_start(msg: Message):
             parse_mode=ParseMode.HTML,
             reply_markup=kb_subscription_plans()
         )
+
+
+@router.message(F.text == BTN_PROFILE)
+async def profile_screen(msg: Message):
+    await send_profile_message(msg, msg.from_user)
+
+
+@router.message(F.text == BTN_AUTOMATION)
+async def automation_menu(msg: Message):
+    text = (
+        f"{S_STAR} <b>Задачи</b>\n{S_LINE * 22}\n\n"
+        f"{S_BULLET} Выберите что вас интересует"
+    )
+    await msg.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb_tasks_menu())
+
+
+@router.message(F.text == BTN_REMINDERS)
+async def reminders_screen(msg: Message):
+    u = db_get_or_create_user(msg.from_user.id, msg.from_user.username or "", msg.from_user.full_name or "")
+    status = db_check_subscription(msg.from_user.id)
+    if subscription_required(status):
+        await msg.answer(
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            parse_mode=ParseMode.HTML,
+            reply_markup=kb_subscription_plans()
+        )
+        return
+    text = (
+        f"{S_BULLET} <b>Напоминания</b>\n{S_LINE * 22}\n\n"
+        f"{S_BULLET} Статус: <b>{'включены' if u['reminders_enabled'] else 'выключены'}</b>\n"
+        f"{S_BULLET} Время: <b>{u['reminder_time']}</b>"
+    )
+    await msg.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb_reminders(msg.from_user.id))
+
+
+@router.message(F.text == BTN_REPORTS)
+async def reports_calendar_start(msg: Message):
+    u = db_get_or_create_user(msg.from_user.id, msg.from_user.username or "", msg.from_user.full_name or "")
+    status = db_check_subscription(msg.from_user.id)
+    if subscription_required(status):
+        await msg.answer(
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            parse_mode=ParseMode.HTML,
+            reply_markup=kb_subscription_plans()
+        )
+        return
+    today = date.today()
+    marks = _month_marks(u['id'], today.year, today.month)
+    text = f"{S_BULLET} <b>Календарь индивидуальных отчетов</b>"
+    await msg.answer(
+        text,
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb_calendar(today.year, today.month, "reports_cal", marks, "back_profile")
+    )
+
+
+@router.message(F.text == BTN_SUBS)
+async def subs_screen(msg: Message):
+    await msg.answer(
+        f"{S_SUB} <b>Подписка</b>\n{S_LINE * 22}\n\n"
+        f"{S_BULLET} Выбери подходящий тариф:",
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb_subscription_plans()
+    )
+
+
+@router.message(F.text == BTN_TZ)
+async def tz_screen(msg: Message):
+    await msg.answer(
+        f"{S_SETTINGS} <b>Выберите ваш часовой пояс:</b>",
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb_timezone()
+    )
+
+
+@router.message(F.text == BTN_LANG)
+async def lang_screen(msg: Message):
+    await msg.answer(
+        f"{S_SETTINGS} <b>Выберите язык:</b>",
+        parse_mode=ParseMode.HTML,
+        reply_markup=kb_language()
+    )
+
+
+@router.callback_query(F.data == "back_profile")
+async def back_profile(call: CallbackQuery):
+    await send_profile_message(call.message, call.from_user)
+    await call.answer()
+
+
+@router.callback_query(F.data == "tasks_calendar")
+async def tasks_calendar_start(call: CallbackQuery):
+    u = db_get_or_create_user(call.from_user.id, call.from_user.username or "", call.from_user.full_name or "")
+    status = db_check_subscription(call.from_user.id)
+    if subscription_required(status):
+        await safe_edit(
+            call.message,
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            reply_markup=kb_subscription_plans()
+        )
+        await call.answer()
+        return
+    today = date.today()
+    marks = _month_marks(u['id'], today.year, today.month)
+    text = f"{S_BULLET} <b>Календарь задач</b>"
+    await safe_edit(
+        call.message,
+        text,
+        reply_markup=kb_calendar(today.year, today.month, "tasks_cal", marks, "back_profile")
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data == "tasks_my")
+async def tasks_my(call: CallbackQuery):
+    u = db_get_or_create_user(call.from_user.id, call.from_user.username or "", call.from_user.full_name or "")
+    status = db_check_subscription(call.from_user.id)
+    if subscription_required(status):
+        await safe_edit(
+            call.message,
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            reply_markup=kb_subscription_plans()
+        )
+        await call.answer()
+        return
+    await show_today_for_user(call.message, u, use_edit=True)
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("tasks_cal:"))
+async def tasks_calendar_nav(call: CallbackQuery):
+    u = db_get_or_create_user(call.from_user.id, call.from_user.username or "", call.from_user.full_name or "")
+    status = db_check_subscription(call.from_user.id)
+    if subscription_required(status):
+        await safe_edit(
+            call.message,
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            reply_markup=kb_subscription_plans()
+        )
+        await call.answer()
+        return
+    ym = call.data.split(":")[1]
+    year, month = [int(x) for x in ym.split("-")]
+    marks = _month_marks(u['id'], year, month)
+    text = f"{S_BULLET} <b>Календарь задач</b>"
+    await safe_edit(
+        call.message,
+        text,
+        reply_markup=kb_calendar(year, month, "tasks_cal", marks, "back_profile")
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("tasks_cal_day:"))
+async def tasks_calendar_day(call: CallbackQuery):
+    u = db_get_or_create_user(call.from_user.id, call.from_user.username or "", call.from_user.full_name or "")
+    status = db_check_subscription(call.from_user.id)
+    if subscription_required(status):
+        await safe_edit(
+            call.message,
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            reply_markup=kb_subscription_plans()
+        )
+        await call.answer()
+        return
+    day_str = call.data.split(":")[1]
+    day_dt = datetime.strptime(day_str, "%Y-%m-%d").date()
+    habits = db_get_all_user_habits(u['id'])
+    lines = [f"{S_BULLET} <b>Задачи на {day_dt.strftime('%d.%m.%Y')}</b>", S_LINE * 22]
+    if not habits:
+        lines.append(f"{S_BULLET} Задач пока нет.")
+    else:
+        for h in habits:
+            done = db_get_progress(u['id'], h['id'], day_str)
+            icon = S_CHECK if done else S_CROSS
+            goal_str = f" / {h['goal']}" if h['goal'] else ""
+            lines.append(f"{icon} {h['name']}{goal_str}")
+    await safe_edit(
+        call.message,
+        "\n".join(lines),
+        reply_markup=kb_day_back("tasks_cal", day_dt.year, day_dt.month)
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("reports_cal:"))
+async def reports_calendar_nav(call: CallbackQuery):
+    u = db_get_or_create_user(call.from_user.id, call.from_user.username or "", call.from_user.full_name or "")
+    status = db_check_subscription(call.from_user.id)
+    if subscription_required(status):
+        await safe_edit(
+            call.message,
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            reply_markup=kb_subscription_plans()
+        )
+        await call.answer()
+        return
+    ym = call.data.split(":")[1]
+    year, month = [int(x) for x in ym.split("-")]
+    marks = _month_marks(u['id'], year, month)
+    text = f"{S_BULLET} <b>Календарь индивидуальных отчетов</b>"
+    await safe_edit(
+        call.message,
+        text,
+        reply_markup=kb_calendar(year, month, "reports_cal", marks, "back_profile")
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("reports_cal_day:"))
+async def reports_calendar_day(call: CallbackQuery):
+    u = db_get_or_create_user(call.from_user.id, call.from_user.username or "", call.from_user.full_name or "")
+    status = db_check_subscription(call.from_user.id)
+    if subscription_required(status):
+        await safe_edit(
+            call.message,
+            f"{S_LOCK} Подписка истекла. Оформи для доступа.",
+            reply_markup=kb_subscription_plans()
+        )
+        await call.answer()
+        return
+    day_str = call.data.split(":")[1]
+    day_dt = datetime.strptime(day_str, "%Y-%m-%d").date()
+    habits = db_get_all_user_habits(u['id'])
+    done_count = 0
+    total = len(habits)
+    for h in habits:
+        if db_get_progress(u['id'], h['id'], day_str):
+            done_count += 1
+    text = (
+        f"{S_STATS} <b>Отчет за {day_dt.strftime('%d.%m.%Y')}</b>\n{S_LINE * 22}\n"
+        f"{S_BULLET} Выполнено: <b>{done_count}/{total}</b>"
+    )
+    await safe_edit(
+        call.message,
+        text,
+        reply_markup=kb_day_back("reports_cal", day_dt.year, day_dt.month)
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("lang:"))
+async def lang_set(call: CallbackQuery):
+    code = call.data.split(":")[1]
+    with get_db() as c:
+        c.execute("UPDATE users SET language=? WHERE telegram_id=?", (code, call.from_user.id))
+        c.commit()
+    await safe_edit(
+        call.message,
+        f"{S_CHECK} Язык изменён на {_lang_label(code)}",
+        reply_markup=kb_language()
+    )
+    await call.answer()
+
+
+@router.callback_query(F.data.startswith("tz:"))
+async def tz_set(call: CallbackQuery):
+    tz_code = call.data.split(":")[1]
+    with get_db() as c:
+        c.execute("UPDATE users SET timezone=? WHERE telegram_id=?", (tz_code, call.from_user.id))
+        c.commit()
+    await safe_edit(
+        call.message,
+        f"{S_CHECK} Часовой пояс установлен: <b>{tz_code}</b>",
+        reply_markup=kb_timezone()
+    )
+    await call.answer()
 
 
 # ── Сегодня ────────────────────────────────────
@@ -866,10 +1376,7 @@ async def today_screen(msg: Message):
             reply_markup=kb_subscription_plans()
         )
         return
-
-    habits, done, total = db_today_summary(u['id'])
-    text = build_today_text(habits, done, total)
-    await msg.answer(text, parse_mode=ParseMode.HTML, reply_markup=kb_today(habits))
+    await show_today_for_user(msg, u, use_edit=False)
 
 
 @router.callback_query(F.data == "today_refresh")
@@ -1159,12 +1666,17 @@ async def toggle_reminders(call: CallbackQuery):
         c.commit()
     label = f"{S_CHECK} Напоминания включены" if new_val else f"{S_CROSS} Напоминания выключены"
     await call.answer(label, show_alert=False)
-    # Обновляем кнопки
-    await safe_edit(
-        call.message,
-        call.message.html_text,
-        reply_markup=kb_settings(call.from_user.id)
-    )
+    text = call.message.html_text or call.message.text or ""
+    if "Напоминания" in text:
+        u = db_get_user(call.from_user.id)
+        text = (
+            f"{S_BULLET} <b>Напоминания</b>\n{S_LINE * 22}\n\n"
+            f"{S_BULLET} Статус: <b>{'включены' if u['reminders_enabled'] else 'выключены'}</b>\n"
+            f"{S_BULLET} Время: <b>{u['reminder_time']}</b>"
+        )
+        await safe_edit(call.message, text, reply_markup=kb_reminders(call.from_user.id))
+    else:
+        await safe_edit(call.message, text, reply_markup=kb_settings(call.from_user.id))
 
 
 @router.callback_query(F.data == "del_habit_menu")
@@ -1347,12 +1859,22 @@ async def bank_receipt_received(msg: Message, state: FSMContext, bot: Bot):
         f"{S_BULLET} Метод: карта"
     )
     try:
-        await bot.send_message(ADMIN_ID, caption, parse_mode=ParseMode.HTML,
-                               reply_markup=kb_admin_confirm_payment(payment_id, u['id']))
         if msg.photo:
-            await bot.send_photo(ADMIN_ID, msg.photo[-1].file_id)
+            await bot.send_photo(
+                ADMIN_ID,
+                msg.photo[-1].file_id,
+                caption=caption,
+                parse_mode=ParseMode.HTML,
+                reply_markup=kb_admin_confirm_payment(payment_id, u['id'])
+            )
         else:
-            await bot.send_document(ADMIN_ID, msg.document.file_id)
+            await bot.send_document(
+                ADMIN_ID,
+                msg.document.file_id,
+                caption=caption,
+                parse_mode=ParseMode.HTML,
+                reply_markup=kb_admin_confirm_payment(payment_id, u['id'])
+            )
     except Exception as e:
         log.error(f"Cannot notify admin: {e}")
 
@@ -1569,10 +2091,28 @@ async def adm_pending(call: CallbackQuery):
         with get_db() as c:
             u_row = c.execute("SELECT id FROM users WHERE telegram_id=?", (p['telegram_id'],)).fetchone()
         user_db_id = u_row['id'] if u_row else 0
-        await call.message.answer(
-            text, parse_mode=ParseMode.HTML,
-            reply_markup=kb_admin_confirm_payment(p['id'], user_db_id)
-        )
+        receipt = p["receipt_file"] or ""
+        if receipt and ":" in receipt:
+            r_type, r_id = receipt.split(":", 1)
+            if r_type == "photo":
+                await call.message.answer_photo(
+                    r_id,
+                    caption=text,
+                    parse_mode=ParseMode.HTML,
+                    reply_markup=kb_admin_confirm_payment(p['id'], user_db_id)
+                )
+            else:
+                await call.message.answer_document(
+                    r_id,
+                    caption=text,
+                    parse_mode=ParseMode.HTML,
+                    reply_markup=kb_admin_confirm_payment(p['id'], user_db_id)
+                )
+        else:
+            await call.message.answer(
+                text, parse_mode=ParseMode.HTML,
+                reply_markup=kb_admin_confirm_payment(p['id'], user_db_id)
+            )
     await call.answer()
 
 
@@ -1621,25 +2161,30 @@ async def adm_broadcast_send(msg: Message, state: FSMContext, bot: Bot):
 #  ЕЖЕДНЕВНЫЕ НАПОМИНАНИЯ
 # ─────────────────────────────────────────────
 async def daily_reminder_task(bot: Bot):
-    """Отправляет напоминания раз в сутки в 09:00."""
+    """Отправляет напоминания раз в сутки по локальному времени пользователя."""
     while True:
-        now    = datetime.now()
-        target = now.replace(hour=9, minute=0, second=0, microsecond=0)
-        if now >= target:
-            target += timedelta(days=1)
-        wait_sec = (target - now).total_seconds()
-        log.info(f"Next reminder in {wait_sec/3600:.1f}h")
-        await asyncio.sleep(wait_sec)
-
+        now_utc = datetime.utcnow()
         with get_db() as c:
             users = c.execute(
-                "SELECT telegram_id FROM users WHERE reminders_enabled=1"
+                "SELECT telegram_id, reminder_time, timezone, last_reminder_date "
+                "FROM users WHERE reminders_enabled=1"
             ).fetchall()
 
         for u in users:
             status = db_check_subscription(u['telegram_id'])
             if subscription_required(status):
                 continue
+
+            tz_offset = _tz_offset_minutes(u["timezone"] or "UTC+3")
+            local_now = now_utc + timedelta(minutes=tz_offset)
+            local_date = local_now.strftime("%Y-%m-%d")
+            if u["last_reminder_date"] == local_date:
+                continue
+
+            reminder_time = (u["reminder_time"] or "09:00")[:5]
+            if local_now.strftime("%H:%M") != reminder_time:
+                continue
+
             user_row = db_get_user(u['telegram_id'])
             if not user_row:
                 continue
@@ -1655,8 +2200,16 @@ async def daily_reminder_task(bot: Bot):
             )
             try:
                 await bot.send_message(u['telegram_id'], text, parse_mode=ParseMode.HTML)
+                with get_db() as c:
+                    c.execute(
+                        "UPDATE users SET last_reminder_date=? WHERE telegram_id=?",
+                        (local_date, u["telegram_id"])
+                    )
+                    c.commit()
             except Exception:
                 pass
+
+        await asyncio.sleep(60)
 
 
 # ─────────────────────────────────────────────
